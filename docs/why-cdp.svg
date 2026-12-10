@@ -40,7 +40,7 @@
   <!-- 右列 4 个框 -->
   <rect x="480" y="118" width="380" height="84" rx="10" fill="#e8f5e9" stroke="#a5d6a7" stroke-width="1.2"/>
   <text x="670" y="154" text-anchor="middle" font-size="16" fill="#3c3c3c">读 9222 端口的标签页列表</text>
-  <text x="670" y="180" text-anchor="middle" font-size="12.5" fill="#8b8b8b">复用已打开的那个 tab</text>
+  <text x="670" y="180" text-anchor="middle" font-size="12.5" fill="#8b8b8b">复用已打开的 tab</text>
 
   <rect x="480" y="244" width="380" height="84" rx="10" fill="#e8f5e9" stroke="#a5d6a7" stroke-width="1.2"/>
   <text x="670" y="280" text-anchor="middle" font-size="16" fill="#3c3c3c">WebSocket 接管这个会话</text>
