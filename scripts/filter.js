@@ -64,6 +64,7 @@ for (const j of all) {
   if (max !== null && s.hi > 0 && s.hi > max) { bump('上限>' + max + 'K'); continue; }
 
   if ((EX.jobType || []).some(k => (j.name + j.exp).includes(k))) { bump('兼职/实习/应届'); continue; }
+  if ((P.cities || []).length && !P.cities.some(c => (j.city || '').includes(c))) { bump('城市不符'); continue; }
   if ((EX.degree || []).some(k => (j.edu || '').includes(k))) { bump('学历不符'); continue; }
   if ((EX.stack || []).some(k => ((j.skills || '') + (j.name || '')).toLowerCase().includes(k.toLowerCase()))) { bump('技能栈排除'); continue; }
   if ((EX.titleKeywords || []).some(k => (j.name || '').includes(k))) { bump('标题关键词排除'); continue; }
