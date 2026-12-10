@@ -1,5 +1,7 @@
 # boss-apply-skill
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 WorkBuddy 技能：在已登录的 BOSS 直聘会话里批量采集岗位、筛选、收藏、投递。
 
 **零配置** —— 用自然语言说需求即可，规则由 agent 写进运行时配置，不需要打开或编辑任何文件。
@@ -100,3 +102,7 @@ references/api.md            接口与限流阈值
 references/pitfalls.md       12 个实际踩过的坑
 references/profile-schema.md 规则字段语义
 ```
+
+## 许可证
+
+[MIT](LICENSE)。可自由使用、修改、分发、商用，保留版权声明即可。软件按现状提供，不附带任何担保——用它自动化操作招聘平台的风险由使用者自行承担。

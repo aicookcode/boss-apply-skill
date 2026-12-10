@@ -2,6 +2,7 @@
 name: boss-apply-skill
 description: This skill should be used when automating BOSS直聘 (zhipin.com) job hunting — inferring the user's job intent from their favorites and applications, crawling job listings, bulk-favoriting positions, and bulk-applying under the daily contact quota. Trigger phrases include 自动投递, 批量收藏岗位, BOSS直聘自动化, 求职投递脚本, 批量投递简历, 帮我自动投简历.
 agent_created: true
+license: MIT
 ---
 
 # BOSS 直聘批量投递
