@@ -64,27 +64,42 @@ git clone https://github.com/aicookcode/boss-apply-skill.git ~/.workbuddy-ai/ski
 
 为防止触发平台风控，每条操作之间间隔不低于 60 秒，默认即 60 秒。不要调低。
 
-## 直接运行脚本
-
-不通过 agent、自己跑命令时用这条链路：
-
-```bash
-node scripts/cdp.js "location.href"          # 先确认能连上
-node scripts/profile.js --infer              # 从收藏/投递记录推断意向
-node scripts/crawl.js --query "<关键词>" --from 1 --to 3 --out data/q0.json
-node scripts/filter.js                       # 按规则过滤
-node scripts/select.js --limit 60            # 打分 + 配额
-node scripts/fav.js --limit 60 --interval 60
-node scripts/apply.js --limit 60 --interval 60
-```
-
-详细流程、红线、故障处理见 [SKILL.md](SKILL.md)。
-
 ## 为什么不是普通的浏览器自动化
 
-常见的 Playwright / Puppeteer 方案会**新启动一个浏览器**，临时配置目录里没有 cookie，还带 `--enable-automation` 标记。BOSS 的风控会判定为新设备，于是跳登录 → 登录后指纹又变 → 再跳验证，形成循环重定向。
+### 常规方案：新开一个浏览器
 
-本技能反过来：**附着到你已经登录的那个浏览器**，通过 CDP 复用现有标签页。请求头、cookie、设备指纹与手动点击完全一致，风控侧看不到差异。代价就是上面那条前置条件——浏览器必须带调试端口启动。
+Playwright / Puppeteer 启动的是全新的浏览器实例，流程是这样的：
+
+1. 用一个空的临时配置目录启动 Chrome，里面没有任何 cookie，会话为空
+2. 启动参数带 `--enable-automation`，页面里 `navigator.webdriver === true`
+3. 打开 BOSS 直聘，未登录，跳转登录页
+4. 扫码登录成功，但风控已经把这个「新设备 + 自动化标记」记成异常指纹
+5. 页面跳二次验证，验证过程又改变了部分指纹
+6. 回到首页，与第 4 步记录的指纹对不上，再次判定为新设备，再跳登录
+
+第 4 步到第 6 步互相触发，循环重定向就是这么来的。这跟代码写得好不好无关，是方案本身决定的——只要会话是新建的，风控就有充分理由怀疑。
+
+### 本技能：附着到已有浏览器
+
+1. 你平时用的那个浏览器，正常登录过 BOSS 直聘
+2. WorkBuddy 带 `--remote-debugging-port=9222` 启动，开的就是这个浏览器
+3. 脚本通过 CDP 连上 9222，从 `/json/list` 里取出已打开标签页的 `webSocketDebuggerUrl`
+4. 在这个标签页里执行点击和请求，cookie、请求头、设备指纹全部沿用原会话
+5. 风控侧看到的操作，和你在浏览器里手动点没有区别
+
+**关键差别在第 3 步**：不新建标签页，而是复用已经存在的 target。所以请求的 `Cookie`、`User-Agent`、`Sec-CH-UA` 这些指纹字段，和人工操作时逐字节一致。
+
+代价就是前置条件那一条——浏览器必须带调试端口启动。这是唯一需要你配合的地方，也是这个方案唯一不如常规方案省事的地方。
+
+### 一句话对照
+
+| | 常规方案 | 本技能 |
+|---|---|---|
+| 浏览器实例 | 新启动 | 复用已登录的 |
+| 会话 cookie | 无 | 完整 |
+| `navigator.webdriver` | `true` | `false` |
+| 设备指纹 | 每次运行都变 | 与手动操作一致 |
+| 结果 | 循环重定向 | 正常访问 |
 
 ## 它不会替你做的
 
@@ -114,6 +129,8 @@ references/api.md            接口与限流阈值
 references/pitfalls.md       12 个实际踩过的坑
 references/profile-schema.md 规则字段语义
 ```
+
+实现细节、红线与故障处理见 [SKILL.md](SKILL.md)。
 
 ## 许可证
 
