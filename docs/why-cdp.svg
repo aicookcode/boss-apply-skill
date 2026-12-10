@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620" font-family="'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="620" fill="#ffffff"/>
+
+  <!-- 左侧标题 -->
+  <text x="230" y="46" text-anchor="middle" font-size="19" font-weight="600" fill="#b3261e">其他 agent：新建浏览器</text>
+  <text x="230" y="70" text-anchor="middle" font-size="13" fill="#9a9a9a">临时配置目录，没有登录态</text>
+
+  <!-- 右侧标题 -->
+  <text x="670" y="46" text-anchor="middle" font-size="19" font-weight="600" fill="#2e7d32">本方案：附着已登录浏览器</text>
+  <text x="670" y="70" text-anchor="middle" font-size="13" fill="#9a9a9a">复用你已经登录的那个 tab</text>
+
+  <!-- 左列 4 个框 -->
+  <rect x="40" y="118" width="380" height="84" rx="10" fill="#fdecea" stroke="#f2b8b5" stroke-width="1.2"/>
+  <text x="230" y="154" text-anchor="middle" font-size="16" fill="#3c3c3c">启动新的 Chromium 实例</text>
+  <text x="230" y="180" text-anchor="middle" font-size="12.5" fill="#8b8b8b">临时 user-data-dir</text>
+
+  <rect x="40" y="244" width="380" height="84" rx="10" fill="#fdecea" stroke="#f2b8b5" stroke-width="1.2"/>
+  <text x="230" y="280" text-anchor="middle" font-size="16" fill="#3c3c3c">没有 cookie，指纹陌生</text>
+  <text x="230" y="306" text-anchor="middle" font-size="12.5" fill="#8b8b8b">navigator.webdriver = true</text>
+
+  <rect x="40" y="370" width="380" height="84" rx="10" fill="#fdecea" stroke="#f2b8b5" stroke-width="1.2"/>
+  <text x="230" y="406" text-anchor="middle" font-size="16" fill="#3c3c3c">BOSS 判定为新设备</text>
+  <text x="230" y="432" text-anchor="middle" font-size="12.5" fill="#8b8b8b">302 到登录页 / 安全验证</text>
+
+  <rect x="40" y="496" width="380" height="84" rx="10" fill="#fdecea" stroke="#f2b8b5" stroke-width="1.2"/>
+  <text x="230" y="532" text-anchor="middle" font-size="16" font-weight="600" fill="#b3261e">循环重定向</text>
+  <text x="230" y="558" text-anchor="middle" font-size="12.5" fill="#8b8b8b">登进去又被弹回登录页</text>
+
+  <!-- 左列箭头 -->
+  <path d="M230,204 L230,236" stroke="#9a9a9a" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+  <path d="M230,330 L230,362" stroke="#9a9a9a" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+  <path d="M230,456 L230,488" stroke="#9a9a9a" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+
+  <!-- 右列 4 个框 -->
+  <rect x="480" y="118" width="380" height="84" rx="10" fill="#e8f5e9" stroke="#a5d6a7" stroke-width="1.2"/>
+  <text x="670" y="154" text-anchor="middle" font-size="16" fill="#3c3c3c">读 9222 端口的标签页列表</text>
+  <text x="670" y="180" text-anchor="middle" font-size="12.5" fill="#8b8b8b">复用已打开的那个 tab</text>
+
+  <rect x="480" y="244" width="380" height="84" rx="10" fill="#e8f5e9" stroke="#a5d6a7" stroke-width="1.2"/>
+  <text x="670" y="280" text-anchor="middle" font-size="16" fill="#3c3c3c">WebSocket 接管这个会话</text>
+  <text x="670" y="306" text-anchor="middle" font-size="12.5" fill="#8b8b8b">cookie 与指纹原样沿用</text>
+
+  <rect x="480" y="370" width="380" height="84" rx="10" fill="#e8f5e9" stroke="#a5d6a7" stroke-width="1.2"/>
+  <text x="670" y="406" text-anchor="middle" font-size="16" fill="#3c3c3c">执行点击与跳转</text>
+  <text x="670" y="432" text-anchor="middle" font-size="12.5" fill="#8b8b8b">Runtime.evaluate / Page.navigate</text>
+
+  <rect x="480" y="496" width="380" height="84" rx="10" fill="#e8f5e9" stroke="#a5d6a7" stroke-width="1.2"/>
+  <text x="670" y="532" text-anchor="middle" font-size="16" font-weight="600" fill="#2e7d32">正常访问</text>
+  <text x="670" y="558" text-anchor="middle" font-size="12.5" fill="#8b8b8b">和本人手动点击没有区别</text>
+
+  <!-- 右列箭头 -->
+  <path d="M670,204 L670,236" stroke="#9a9a9a" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+  <path d="M670,330 L670,362" stroke="#9a9a9a" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+  <path d="M670,456 L670,488" stroke="#9a9a9a" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+</svg>
