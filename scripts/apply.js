@@ -113,6 +113,7 @@ const skipLog = o => fs.appendFileSync(SKIP_PATH, JSON.stringify(o) + '\n', 'utf
 
   let ok = 0, skipped = 0, processed = 0;
   let stopReason = null;
+  let exhausted = false;
 
   while (ok < LIMIT && processed < LIMIT * 2 + 20) {
     processed++;
@@ -130,7 +131,7 @@ const skipLog = o => fs.appendFileSync(SKIP_PATH, JSON.stringify(o) + '\n', 'utf
         await sleep(1000);
       }
       if (!first) {
-        console.log('收藏夹为空或加载失败，结束。');
+        exhausted = true;
         break;
       }
       job = first;
@@ -231,4 +232,21 @@ const skipLog = o => fs.appendFileSync(SKIP_PATH, JSON.stringify(o) + '\n', 'utf
   }
 
   console.log(`\n[${now()}] 结束${stopReason ? '（' + stopReason + '）' : ''}：本次成功 ${ok}、跳过 ${skipped}、累计 ${state.done.length}`);
+
+  // 目标没达成时说明差在哪
+  if (ok < LIMIT) {
+    const gap = LIMIT - ok;
+    if (stopReason === 'QUOTA') {
+      console.log(`目标 ${LIMIT} 个，实际投递 ${ok} 个：今日沟通次数已用完，差 ${gap} 个。明天 0 点后再继续。`);
+    } else if (exhausted) {
+      if (ok === 0) {
+        console.log('收藏夹里没有可投的岗位：可能为空，或剩下的都已沟通过/已关闭。');
+      } else {
+        console.log(`目标 ${LIMIT} 个，实际投递 ${ok} 个：收藏夹已没有可投的岗位，差 ${gap} 个。`);
+      }
+      console.log('需要先补收藏：node scripts/crawl.js → filter.js → select.js → fav.js，再重跑本命令。');
+    } else {
+      console.log(`目标 ${LIMIT} 个，实际投递 ${ok} 个：连续失败过多提前停止，差 ${gap} 个。检查登录态与页面是否可见。`);
+    }
+  }
 })().catch(e => { console.error('FATAL ' + (e && e.message)); process.exitCode = 1; });
