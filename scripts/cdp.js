@@ -51,10 +51,15 @@ async function connect(match = 'zhipin.com') {
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
   });
 
-  const send = (method, params = {}) => new Promise(r => {
+  const send = (method, params = {}, timeoutMs = 10000) => new Promise((resolve, reject) => {
     const i = id++;
-    pending.set(i, r);
-    ws.send(JSON.stringify({ id: i, method, params }));
+    // 10 秒超时：页面导航/渲染卡住时不再无限挂起
+    const timer = setTimeout(() => {
+      if (pending.has(i)) { pending.delete(i); reject(new Error('CDP_TIMEOUT ' + method)); }
+    }, timeoutMs);
+    pending.set(i, m => { clearTimeout(timer); resolve(m); });
+    try { ws.send(JSON.stringify({ id: i, method, params })); }
+    catch (e) { clearTimeout(timer); pending.delete(i); reject(e); }
   });
 
   await new Promise((r, j) => {
@@ -68,12 +73,18 @@ async function connect(match = 'zhipin.com') {
   // 执行 JS。userGesture 必须为 true，否则点击不算真实手势，
   // 页面上的按钮状态切换和弹窗可能不触发
   const evalx = async expr => {
-    const r = await send('Runtime.evaluate', {
-      expression: expr,
-      awaitPromise: true,
-      returnByValue: true,
-      userGesture: true,
-    });
+    let r;
+    try {
+      r = await send('Runtime.evaluate', {
+        expression: expr,
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true,
+      });
+    } catch (e) {
+      if (/CDP_TIMEOUT/.test(e.message || '')) return null; // 超时按「未就绪」处理，调用方会重试/重连
+      throw e;
+    }
     const rr = r.result || {};
     if (rr.exceptionDetails) {
       const d = JSON.stringify(rr.exceptionDetails).slice(0, 400);

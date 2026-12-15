@@ -75,6 +75,33 @@ const CLICK_START = `(() => {
   return JSON.stringify({ ok: true });
 })()`;
 
+// 点击后轮询确认：连续 3 次状态不变判失败并原地重点一次（最多 2 次点击），
+// 不再干等 25 秒，也不用等下一轮（60 秒间隔 + 重新导航）
+async function applyWithRetry(C) {
+  let last = null;
+  for (let tryN = 1; tryN <= 2; tryN++) {
+    const c = await C.evalJSON(CLICK_START);
+    if (!c || !c.ok) return { ok: false, detail: last };
+    if (tryN > 1) await sleep(800);
+    let unchanged = 0, prevSig = '';
+    for (let w = 0; w < 25; w++) {
+      await sleep(1000);
+      // 弹窗：出现就确认
+      const dlg = await C.evalJSON(CONFIRM);
+      if (dlg && dlg.clicked) { await sleep(1200); unchanged = 0; prevSig = ''; continue; }
+      const d = await C.evalJSON(DETAIL);
+      if (!d) continue;
+      last = d;
+      if (d.closed) return { ok: false, closed: true, detail: d };
+      if (d.started) return { ok: true, detail: d };
+      const sig = (d.text || '') + '|' + (d.noBtn ? 'x' : 'b');
+      if (sig === prevSig) unchanged++; else { unchanged = 0; prevSig = sig; }
+      if (unchanged >= 3) break;
+    }
+  }
+  return { ok: false, detail: last };
+}
+
 // 弹窗：两个已知弹窗都用 span.btn.btn-sure 确认
 const CONFIRM = `(() => {
   const sels = ['.dialog-container span.btn.btn-sure', '.boss-dialog span.btn.btn-sure', 'span.btn.btn-sure'];
@@ -182,21 +209,12 @@ const skipLog = o => fs.appendFileSync(SKIP_PATH, JSON.stringify(o) + '\n', 'utf
         continue;
       }
 
-      // 点击立即沟通
-      await C.evalJSON(CLICK_START);
-      await sleep(2000);
-
-      // 处理弹窗，最多 3 次
-      for (let i = 0; i < 3; i++) {
-        const c = await C.evalJSON(CONFIRM);
-        if (!c || !c.clicked) break;
-        await sleep(1500);
-      }
-
-      const v = await C.evalJSON(DETAIL);
+      // 点击立即沟通；连续 3 次状态不变判失败并原地重试一次（最多 2 次点击）
+      const res = await applyWithRetry(C);
+      const v = res.detail || null;
       const q = await C.evalJSON(QUOTA);
 
-      if (v && v.started) {
+      if (res.ok) {
         await C.evalx(UNFAV);
         ok++;
         state.done.push(first.id);
@@ -204,6 +222,13 @@ const skipLog = o => fs.appendFileSync(SKIP_PATH, JSON.stringify(o) + '\n', 'utf
         save();
         log({ t: new Date().toISOString(), id: first.id, txt: first.txt, applied: true, unfaved: true });
         console.log(`[${now()}] ✓ #${state.done.length} ${d.name}${q && q.left !== null ? ' | 今日还剩 ' + q.left + ' 次' : ''}`);
+      } else if (res.closed) {
+        console.log(`[${now()}] ⊘ 职位已关闭 ${d.name || first.txt.slice(0, 30)}`);
+        state.closed.push(first.id);
+        save();
+        await C.evalx(UNFAV);
+        skipped++;
+        continue;
       } else if (q && q.left === 0) {
         console.log('今日沟通次数已用完，停止。');
         stopReason = 'QUOTA';
@@ -249,4 +274,29 @@ const skipLog = o => fs.appendFileSync(SKIP_PATH, JSON.stringify(o) + '\n', 'utf
       console.log(`目标 ${LIMIT} 个，实际投递 ${ok} 个：连续失败过多提前停止，差 ${gap} 个。检查登录态与页面是否可见。`);
     }
   }
+
+  // 导出未投递清单：失败且不在 done 里的岗位，方便人工决定继续还是放弃
+  try {
+    const doneSet = new Set(state.done || []);
+    const failedIds = Object.keys(state.failed || {}).filter(id => !doneSet.has(id));
+    if (failedIds.length) {
+      const txtById = {};
+      try {
+        for (const line of fs.readFileSync(SKIP_PATH, 'utf8').split('\n')) {
+          if (!line) continue;
+          let r; try { r = JSON.parse(line); } catch { continue; }
+          if (r.id && r.txt) txtById[r.id] = r.txt;
+        }
+      } catch {}
+      const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const rows = ['岗位ID,岗位信息,失败原因,尝试次数,链接'];
+      for (const id of failedIds) {
+        rows.push([id, txtById[id] || '', state.failed[id] || '', state.failed[id] || 0,
+          'https://www.zhipin.com/job_detail/' + id + '.html'].map(esc).join(','));
+      }
+      const outCsv = path.join(DATA, '未投递清单.csv');
+      fs.writeFileSync(outCsv, '\ufeff' + rows.join('\n'), 'utf8');
+      console.log(`未投递清单已导出：${outCsv}（${failedIds.length} 个）`);
+    }
+  } catch {}
 })().catch(e => { console.error('FATAL ' + (e && e.message)); process.exitCode = 1; });
