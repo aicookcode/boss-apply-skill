@@ -104,3 +104,9 @@ Node 脚本用 `process.exit()` 会丢掉未刷新的输出。
 CDP 的 `/json/list` 里除了 zhipin.com 标签页，还有 WorkBuddy 自己的渲染进程 `file:///.../app.asar/renderer/index.html`。如果连接逻辑在找不到 zhipin 标签页时回退到「任意 file:// / about:blank 页面」，就会把这个主窗口导航到 BOSS 直聘，界面直接白掉/卡在「加载中」，而且脚本还会一直对着它重试。
 
 **解法**：选 target 时显式排除 `app.asar` / `renderer/index.html`；找不到 zhipin.com 标签页就抛 `NO_TARGET` 并停止本轮，提示先在内置浏览器打开 zhipin.com。
+
+## 16. 同一公司同一岗位换个岗位ID重复出现
+
+BOSS 上同一家公司同一个岗位可能重新发布，岗位ID 不同但公司+标题完全一样。只按岗位ID去重挡不住，用户会收到两次投递。
+
+**解法**：选岗时按「公司+标题」（去空格、标点、括号后小写）二次去重：与 `apply_log.jsonl` 里已投递记录的原文做双包含匹配，与 `fav_log.jsonl` 里已收藏的（公司+标题）比对，候选池内部同公司同标题只保留分数最高的一个。skill 的 `scripts/select.js` 与本地工具的 `select.js` 均已实现。

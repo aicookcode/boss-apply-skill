@@ -27,6 +27,29 @@ const done = new Set();
 });
 let pool = cand.filter(j => !done.has(j.id));
 
+// 同一公司同一岗位去重：同一岗位可能以不同岗位ID重复出现，按「公司+标题」判定
+const normKey = s => String(s || '').replace(/\s+/g, '').replace(/[（）()【】\[\]·、\/|｜\-—_·]/g, '').toLowerCase();
+const readJSONL = f => {
+  const p = path.join(DATA, f);
+  if (!fs.existsSync(p)) return [];
+  return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+};
+const appliedTxts = readJSONL('apply_log.jsonl').map(r => normKey(r.txt)).filter(Boolean);
+const favKeys = new Set();
+for (const r of readJSONL('fav_log.jsonl')) {
+  const b = normKey(r.brand || ''), n = normKey(r.name || r.title || '');
+  if (b && n) favKeys.add(b + '|' + n);
+}
+const beforeSame = pool.length;
+pool = pool.filter(j => {
+  const b = normKey(j.brand), t = normKey(j.name);
+  if (!b || !t) return true;
+  if (favKeys.has(b + '|' + t)) return false;
+  if (appliedTxts.some(txt => txt.includes(b) && txt.includes(t))) return false;
+  return true;
+});
+const sameRemoved = beforeSame - pool.length;
+
 // 归类：按 profile.classify 的规则顺序匹配，先命中先归类
 // classify 为空时不分类，全部归入「全部」，不做方向配额
 const rules = Object.entries(P.classify || {}).filter(([k]) => k !== '_note');
@@ -69,6 +92,17 @@ pool.forEach(j => {
   j.url = 'https://www.zhipin.com/job_detail/' + j.id + '.html';
 });
 pool.sort((a, b) => b.score - a.score);
+
+// 池内同岗去重：同一公司同一标题只留分数最高的一个
+const seenBT = new Set();
+const beforeDup = pool.length;
+pool = pool.filter(j => {
+  const k = normKey(j.brand) + '|' + normKey(j.name);
+  if (seenBT.has(k)) return false;
+  seenBT.add(k);
+  return true;
+});
+const dupRemoved = beforeDup - pool.length;
 
 // 配额分配：先按 profile.directions 的比例切，供给不足时缺口让给其他方向
 const quota = Object.entries(P.directions || {}).filter(([k]) => k !== '_note');
@@ -113,7 +147,7 @@ if (picked.length < LIMIT) {
 
 fs.writeFileSync(path.join(DATA, 'shortlist.json'), JSON.stringify(picked), 'utf8');
 
-console.log('候选池：' + pool.length + ' | 入选：' + picked.length);
+console.log('候选池：' + pool.length + '（历史同岗剔除 ' + sameRemoved + '，池内同岗去重 ' + dupRemoved + '） | 入选：' + picked.length);
 console.log('方向分布：' + JSON.stringify(dirCount));
 const cityCount = {};
 picked.forEach(j => { cityCount[j.city] = (cityCount[j.city] || 0) + 1; });
