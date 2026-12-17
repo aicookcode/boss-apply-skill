@@ -98,3 +98,9 @@ Node 脚本用 `process.exit()` 会丢掉未刷新的输出。
 投递失败时如果记录到 `dlg=[]`、按钮始终停在「立即沟通」，不是弹窗文案不命中，而是点击后页面没有响应。干等 25 秒再进下一轮（60 秒间隔 + 重新导航）代价太大。
 
 **解法**：连续 3 次状态不变即判失败；在同一详情页直接再点一次「立即沟通」（最多 2 次点击），不用等下一轮。
+
+## 15. 附着到 WorkBuddy 自身界面 target 把主窗口带跑
+
+CDP 的 `/json/list` 里除了 zhipin.com 标签页，还有 WorkBuddy 自己的渲染进程 `file:///.../app.asar/renderer/index.html`。如果连接逻辑在找不到 zhipin 标签页时回退到「任意 file:// / about:blank 页面」，就会把这个主窗口导航到 BOSS 直聘，界面直接白掉/卡在「加载中」，而且脚本还会一直对着它重试。
+
+**解法**：选 target 时显式排除 `app.asar` / `renderer/index.html`；找不到 zhipin.com 标签页就抛 `NO_TARGET` 并停止本轮，提示先在内置浏览器打开 zhipin.com。
