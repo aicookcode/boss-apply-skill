@@ -88,6 +88,9 @@ async function applyWithRetry(C) {
     let unchanged = 0, prevSig = '';
     for (let w = 0; w < 25; w++) {
       await sleep(1000);
+      // 今日已达沟通上限（硬限制）：立即停止本轮，不要把岗位误记成失败
+      const lim = await C.evalJSON(LIMIT_CHECK);
+      if (lim && lim.hit) return { ok: false, limit: true, detail: last };
       // 弹窗：出现就确认
       const dlg = await C.evalJSON(CONFIRM);
       if (dlg && dlg.clicked) { await sleep(1200); unchanged = 0; prevSig = ''; continue; }
@@ -124,6 +127,12 @@ const QUOTA = `(() => {
   const t = document.body ? document.body.innerText : '';
   const m = t.match(/还剩\\s*(\\d+)\\s*次/);
   return JSON.stringify({ left: m ? Number(m[1]) : null });
+})()`;
+
+// 硬上限：BOSS 提示「您已达到沟通上限 您今天已与150位BOSS沟通，休息一下，明天再来」
+const LIMIT_CHECK = `(() => {
+  const t = document.body ? document.body.innerText : '';
+  return JSON.stringify({ hit: /已达到沟通上限|今天已与\\d+位BOSS沟通，休息一下|次数已达上限/.test(t) });
 })()`;
 
 const UNFAV = `(() => {
@@ -231,7 +240,7 @@ const skipLog = o => fs.appendFileSync(SKIP_PATH, JSON.stringify(o) + '\n', 'utf
         await C.evalx(UNFAV);
         skipped++;
         continue;
-      } else if (q && q.left === 0) {
+      } else if (res.limit || (q && q.left === 0)) {
         console.log('今日沟通次数已用完，停止。');
         stopReason = 'QUOTA';
         break;

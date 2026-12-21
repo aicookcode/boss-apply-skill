@@ -122,3 +122,9 @@ BOSS 上同一家公司同一个岗位可能重新发布，岗位ID 不同但公
 在 WorkBuddy 5.12.5 内置浏览器里，CDP 连接后如果先 `Runtime.enable` 再 `Page.navigate`，标签页会立刻被关闭（websocket 收到 close、`/json/list` 里该页面 target 消失），后续所有请求 10 秒超时，脚本报「收藏页无响应 / NO_TARGET」。只发 `Page.enable`（不开 Runtime 域）时导航正常、标签页一直存活。
 
 **解法**：连接时只 `await send('Page.enable')`，不要发 `Runtime.enable`；`Runtime.evaluate` 无需开启 Runtime 域即可使用。本地 `tools/apply.js`、`fav2.js`、`crawlrun.js` 与 skill `scripts/cdp.js` 均已移除。
+
+## 19. 每日硬上限弹窗被当成普通提示，失败岗位被误移出收藏夹
+
+BOSS 用满每日 150 次沟通后，点「立即沟通」会弹「您已达到沟通上限 您今天已与150位BOSS沟通，休息一下，明天再来」。如果弹窗确认逻辑只按「好/确定/已与…」匹配，会把这条硬上限当普通提示点掉，接着原地重试 2 次、判失败、取消收藏并移出收藏夹，把还能投的岗位白白消耗掉（每 3 分钟毁 1 个）。
+
+**解法**：轮询时先检测硬上限文案（`已达到沟通上限|今天已与N位BOSS沟通，休息一下|次数已达上限`），命中立即以 `QUOTA/LIMIT` 中止本轮，不计失败、不取消收藏。本地 `tools/apply.js` 与 skill `scripts/apply.js` 均已实现。
