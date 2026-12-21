@@ -44,6 +44,8 @@ const FIRST_FAV = `(() => {
     const m = a.href.match(/job_detail\\/([A-Za-z0-9_-]+)\\.html/);
     if (!m) continue;
     const card = a.closest('li') || a.parentElement;
+    const lb = card && card.querySelector('a.btn-like');
+    if (!lb || !/取消感兴趣/.test(lb.innerText || '')) continue; // 只认已收藏卡片，避免误取推荐流
     const txt = (card ? card.innerText : '').replace(/\\n/g, '|').slice(0, 300);
     return JSON.stringify({ id: m[1], txt, url: 'https://www.zhipin.com/job_detail/' + m[1] + '.html' });
   }
