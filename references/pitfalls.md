@@ -116,3 +116,9 @@ BOSS 上同一家公司同一个岗位可能重新发布，岗位ID 不同但公
 `/web/geek/recommend?tab=4&sub=1&page=1&tag=4` 首屏会先渲染默认推荐流，推荐卡片和收藏卡片同为 `ul.user-jobs-ul`、都有 `a.btn-like` 和 `a.name`。只判断「列表里有没有卡片/有没有点赞按钮」会在收藏页切换完成前命中推荐卡片，导致投递的是推荐岗位而不是收藏岗位。
 
 **解法**：只认按钮文案为「取消感兴趣」的卡片（收藏页卡片专属）；没有这类卡片且页面 URL 含 `tab=4` 时判定收藏夹无可投岗位。本地 `tools/apply.js` 与 skill `scripts/apply.js` 均已按此修改。
+
+## 18. 开启 Runtime 域后 Page.navigate 会把标签页弄没
+
+在 WorkBuddy 5.12.5 内置浏览器里，CDP 连接后如果先 `Runtime.enable` 再 `Page.navigate`，标签页会立刻被关闭（websocket 收到 close、`/json/list` 里该页面 target 消失），后续所有请求 10 秒超时，脚本报「收藏页无响应 / NO_TARGET」。只发 `Page.enable`（不开 Runtime 域）时导航正常、标签页一直存活。
+
+**解法**：连接时只 `await send('Page.enable')`，不要发 `Runtime.enable`；`Runtime.evaluate` 无需开启 Runtime 域即可使用。本地 `tools/apply.js`、`fav2.js`、`crawlrun.js` 与 skill `scripts/cdp.js` 均已移除。

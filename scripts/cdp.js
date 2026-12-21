@@ -68,7 +68,8 @@ async function connect(match = 'zhipin.com') {
   });
 
   await send('Page.enable');
-  await send('Runtime.enable');
+  // 注意：不要 send('Runtime.enable')。在 WorkBuddy 5.12.5 内置浏览器里开启 Runtime 域后，
+  // 对标签页 Page.navigate 会导致该标签页被直接关闭（WS close、target 消失），见 pitfalls.md 第 18 条
 
   // 执行 JS。userGesture 必须为 true，否则点击不算真实手势，
   // 页面上的按钮状态切换和弹窗可能不触发
