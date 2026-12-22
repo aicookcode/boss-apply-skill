@@ -102,6 +102,14 @@ node scripts/crawl.js --query "<关键词2>" --from 1 --to 3 --out data/q1.json
 
 覆盖关键词比翻页更重要：8-16 个近义词各取前 3 页，远好于单个词翻 10 页。要最新岗位就只取前 2 页。
 
+也可以一条命令跑完步骤 2-4（采集 → 筛选 → 选岗）：
+
+```bash
+node scripts/crawlrun.js --queries "AI Agent,智能体开发,AI全栈" --pages 3 --limit <数量>
+```
+
+不传 `--queries` 时自动取 `profile.json` 里 `classify` 的关键词（去重、最多 16 个）；默认先清掉 `data/` 下旧的 `q*.json`，加 `--keep` 保留。关键词之间自动间隔 700ms，不并发。
+
 ## 步骤 3：筛选
 
 ```bash
@@ -126,7 +134,7 @@ node scripts/select.js --limit <数量>
 node scripts/fav.js --limit <数量> --interval 60
 ```
 
-点「感兴趣」。已收藏过的跳过不计数，职位关闭的标记跳过。状态存 `data/fav_state.json`，中断后重跑接着来。
+点「感兴趣」。已收藏过的跳过不计数，职位关闭的记入 `closed` 并跳过，未确认的按 `attempts` 最多重试 3 次。状态存 `data/fav_state.json`，中断后重跑接着来。页面出现登录失效或验证码时立即中止（`LOGIN` / `VERIFY`），不会把验证页当成失败去重试。
 
 ## 步骤 6：投递
 
@@ -153,7 +161,9 @@ node scripts/apply.js --limit <数量> --interval 60
 
 | 现象 | 处理 |
 |---|---|
-| `NO_TARGET` | 端口上没有该站点标签页，先打开一次 |
+| `NO_TARGET` | 端口上没有该站点标签页：内置浏览器里重新打开 zhipin.com 并确认已登录后重跑（见 pitfalls 第 21 条） |
+| 收藏中止 `VERIFY` | 页面出现验证码/滑块：请用户在浏览器里手动完成验证后重跑，不要连着重试 |
+| 收藏中止 `LOGIN` | 登录已失效：请用户重新登录后重跑 |
 | 接口返回 HTML | 被重定向到登录页，停止并请用户重新登录 |
 | `code=37` | 限流，停止本批，重载页面后继续 |
 | 大量「未确认」重试 | 页面不可见导致渲染帧暂停，让浏览器面板保持打开；已内置原地重试（最多 2 次点击） |

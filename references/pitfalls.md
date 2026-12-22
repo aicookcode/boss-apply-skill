@@ -128,3 +128,18 @@ BOSS 上同一家公司同一个岗位可能重新发布，岗位ID 不同但公
 BOSS 用满每日 150 次沟通后，点「立即沟通」会弹「您已达到沟通上限 您今天已与150位BOSS沟通，休息一下，明天再来」。如果弹窗确认逻辑只按「好/确定/已与…」匹配，会把这条硬上限当普通提示点掉，接着原地重试 2 次、判失败、取消收藏并移出收藏夹，把还能投的岗位白白消耗掉（每 3 分钟毁 1 个）。
 
 **解法**：轮询时先检测硬上限文案（`已达到沟通上限|今天已与N位BOSS沟通，休息一下|次数已达上限`），命中立即以 `QUOTA/LIMIT` 中止本轮，不计失败、不取消收藏。本地 `tools/apply.js` 与 skill `scripts/apply.js` 均已实现。
+
+## 20. 验证码页被当成「未确认」重试 / 「安全验证」文案误报
+
+**现象 A**：详情页弹出滑块或极验验证时，收藏脚本只看到按钮没变成「取消感兴趣」，按「未确认」重试 3 次后把岗位跳过；验证不解决，后续每个岗位都会继续撞。
+**现象 B**：正常岗位的职位描述里出现「安全验证平台」之类字样，被文案正则误判为验证码页，收藏直接中止。
+
+**解法**：`verify` 判定同时看可见的验证码 DOM 元素（`.geetest_panel,.geetest_holder,#nc_1_wrapper,.nc-container,[class*=captcha],[class*=verify-wrap],[class*=verify-slider]`）和窄文案（`请完成安全验证|拖动滑块|滑动验证|请完成验证`）；命中立即以 `VERIFY` 中止本轮，不计失败、不跳过该岗位，等用户手动完成验证后重跑。本地 `tools/fav2.js` 与 skill `scripts/fav.js` 均已实现。
+
+## 21. 标签页丢失（NO_TARGET）的恢复
+
+**现象**：WorkBuddy 重启、内置浏览器面板关闭或长时间空闲后，`/json/list` 里 zhipin.com 标签页消失，脚本报 `NO_TARGET`。
+
+**原因**：Electron 不支持 CDP `Target.createTarget` / `GET /json/new`（见第 7 条）；另外第 18 条的 `Runtime.enable` 也会让标签页被关闭。
+
+**解法**：在内置浏览器（或让 agent 用浏览器工具）重新打开 `https://www.zhipin.com/web/geek/recommend?tab=4&sub=1` 并确认已登录，直接重跑脚本即可，无需改代码。

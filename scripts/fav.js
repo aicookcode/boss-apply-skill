@@ -5,6 +5,7 @@
 //   - 复用已有标签页，不新建（Electron 不支持 Target.createTarget）
 //   - 每个岗位间隔 interval 秒，不要压缩
 //   - 已收藏过的会自动跳过，不计数
+//   - 遇到登录失效 / 验证码页立即中止本轮（LOGIN / VERIFY），不把验证页当成「未确认」重试
 const fs = require('fs');
 const path = require('path');
 const { connect, sleep } = require('./cdp');
@@ -27,109 +28,125 @@ if (!fs.existsSync(SHORT)) {
 }
 const list = JSON.parse(fs.readFileSync(SHORT, 'utf8'));
 
-let state = { done: [], failed: {} };
+let state = { done: [], closed: [], failed: {}, attempts: {} };
 if (fs.existsSync(STATE_PATH)) {
   try { state = Object.assign(state, JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'))); } catch {}
 }
-state.done = state.done || [];
-state.failed = state.failed || {};
-const skip = new Set(state.done);
-const save = () => fs.writeFileSync(STATE_PATH, JSON.stringify(state), 'utf8');
+state.done = state.done || []; state.closed = state.closed || [];
+state.failed = state.failed || {}; state.attempts = state.attempts || {};
+const skip = new Set([...state.done, ...state.closed]);
+const save = () => fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 1), 'utf8');
 const log = o => fs.appendFileSync(LOG_PATH, JSON.stringify(o) + '\n', 'utf8');
 const now = () => new Date().toLocaleTimeString('zh-CN', { hour12: false });
 
-// 页面探针：等按钮渲染出来，并判断当前收藏状态
+// 页面探针：等按钮渲染出来，判断收藏状态 / 关闭 / 登录 / 验证码
+// 验证码判定必须同时看 DOM 元素和窄文案：职位描述里出现「安全验证平台」之类的词不能误判
 const PROBE = `(() => {
-  const btns = [...document.querySelectorAll('a.btn-interest')];
-  const b = btns.find(x => x.offsetParent !== null) || btns[0];
-  if (!b) {
-    const t = document.body ? document.body.innerText : '';
-    if (/职位已关闭|该职位已下线/.test(t)) return JSON.stringify({ closed: true });
-    return JSON.stringify({ ready: false });
-  }
-  const txt = (b.innerText || '').trim();
-  const name = (document.querySelector('h1') || {}).innerText || document.title;
+  const txt = document.body.innerText;
+  const pick = sel => [...document.querySelectorAll(sel)].find(e => e.offsetParent) || document.querySelector(sel);
+  const int = pick('a.btn-interest');
   return JSON.stringify({
-    ready: true,
-    faved: /已感兴趣|取消/.test(txt),
-    name: name.trim().slice(0, 60)
+    u: location.href,
+    ready: !!int,
+    closed: /职位已关闭|该职位已下线|职位不存在/.test(txt),
+    needLogin: /扫码登录|密码登录|登录\\/注册/.test(txt.slice(0, 600)),
+    verify: !!([...document.querySelectorAll('.geetest_panel,.geetest_holder,#nc_1_wrapper,.nc-container,[class*=captcha],[class*=verify-wrap],[class*=verify-slider]')].find(e => e.offsetParent)) || /请完成安全验证|拖动滑块|滑动验证|请完成验证/.test(txt),
+    intTxt: int ? int.innerText.trim() : '',
+    title: document.title.slice(0, 30)
   });
 })()`;
 
-const CLICK = `(() => {
-  const btns = [...document.querySelectorAll('a.btn-interest')];
-  const b = btns.find(x => x.offsetParent !== null) || btns[0];
-  if (!b) return JSON.stringify({ ok: false, why: 'no-button' });
-  b.scrollIntoView({ block: 'center' });
+const CLICK_FAV = `(() => {
+  const b = [...document.querySelectorAll('a.btn-interest')].find(e => e.offsetParent) || document.querySelector('a.btn-interest');
+  if (!b) return JSON.stringify({ ok: false, why: 'no-btn' });
+  const before = b.innerText.trim();
+  if (before !== '感兴趣') return JSON.stringify({ ok: true, already: true, before });
   b.click();
-  return JSON.stringify({ ok: true });
+  return JSON.stringify({ ok: true, clicked: true, before });
 })()`;
+
+async function waitDetail(C) {
+  for (let w = 0; w < 30; w++) {
+    await sleep(800);
+    const d = await C.evalJSON(PROBE);
+    if (d && (d.ready || d.closed)) return d;
+  }
+  return null;
+}
 
 (async () => {
   const todo = list.filter(j => !skip.has(j.id));
   console.log(`[${now()}] 待收藏 ${Math.min(todo.length, LIMIT)} 个，间隔 ${INTERVAL}s，已完成 ${state.done.length}/${list.length}`);
 
-  let ok = 0, already = 0, closed = 0, fail = 0, processed = 0;
+  let ok = 0, already = 0, closed = 0, fail = 0, aborted = null, processed = 0;
 
   while (ok < LIMIT && processed < LIMIT * 3) {
-    const job = list.find(j => !skip.has(j.id));
-    if (!job) { console.log('清单已全部处理完'); break; }
-    processed++;
-
+    const t0 = Date.now();
+    const job = list.filter(j => !skip.has(j.id))[0];
+    if (!job) { console.log(`[${now()}] 清单已全部处理完`); break; }
     let C = null;
+
     try {
       C = await connect('zhipin.com');
-      await C.nav('https://www.zhipin.com/job_detail/' + job.id + '.html', 2000);
-
-      let d = null;
-      for (let i = 0; i < 12; i++) {
-        await sleep(1000);
-        d = await C.evalJSON(PROBE);
-        if (d && (d.ready || d.closed)) break;
-      }
-      C.close();
-      C = null;
-
+      await C.nav('https://www.zhipin.com/job_detail/' + job.id + '.html', 0);
+      const d = await waitDetail(C);
       if (!d) throw new Error('PAGE_TIMEOUT');
+      if (d.needLogin) { aborted = 'LOGIN'; break; }
+      if (d.verify) { aborted = 'VERIFY'; break; }
 
       if (d.closed) {
-        console.log(`[${now()}] ⊘ 职位已关闭 ${job.name.slice(0, 26)}`);
-        closed++; skip.add(job.id); save();
-        continue;
-      }
-      if (d.faved) {
-        console.log(`[${now()}] ✓ 已收藏过 ${job.name.slice(0, 26)}`);
-        already++; skip.add(job.id); state.done.push(job.id); save();
-        continue;
+        closed++; skip.add(job.id); state.closed.push(job.id);
+        console.log(`[${now()}] ⊘ 职位已关闭 ${String(job.name || '').slice(0, 30)}`);
+        save(); processed++; continue;
       }
 
-      C = await connect('zhipin.com');
-      const r = await C.evalJSON(CLICK);
-      await sleep(2500);
-      const v = await C.evalJSON(PROBE);
-      C.close();
-      C = null;
+      const r = await C.evalJSON(CLICK_FAV);
+      if (r && r.already) {
+        already++; skip.add(job.id); state.done.push(job.id);
+        console.log(`[${now()}] ✓ 已收藏过 ${String(job.name || '').slice(0, 30)}`);
+        save(); processed++; continue;
+      }
 
-      if (r && r.ok && v && v.faved) {
-        console.log(`[${now()}] ✓ ${ok + 1}/${LIMIT} ${job.name.slice(0, 30)} | ${job.salary} | ${job.city}`);
+      // 轮询确认按钮变成「取消感兴趣」
+      let okFav = false;
+      for (let w = 0; w < 20; w++) {
+        await sleep(1000);
+        const p = await C.evalJSON(PROBE);
+        if (p && /取消感兴趣/.test(p.intTxt)) { okFav = true; break; }
+      }
+
+      if (okFav) {
         ok++; skip.add(job.id); state.done.push(job.id);
         delete state.failed[job.id];
-        save();
         log({ t: new Date().toISOString(), id: job.id, name: job.name, brand: job.brand, salary: job.salary, city: job.city });
+        console.log(`[${now()}] ✓ ${state.done.length}/${list.length} ${String(job.name || '').slice(0, 34)} | ${job.salary} | ${job.city}`);
       } else {
-        throw new Error('NOT_CONFIRMED');
+        fail++;
+        state.attempts[job.id] = (state.attempts[job.id] || 0) + 1;
+        state.failed[job.id] = 'not-confirmed';
+        if (state.attempts[job.id] >= 3) skip.add(job.id);
+        console.log(`[${now()}] ✗ 未确认 ${String(job.name || '').slice(0, 30)}（第 ${state.attempts[job.id]} 次）`);
       }
+      save(); processed++;
     } catch (e) {
-      if (C) { try { C.close(); } catch {} }
-      const n = (state.failed[job.id] || 0) + 1;
-      state.failed[job.id] = n;
-      save();
-      console.log(`[${now()}] ✗ 未确认 ${job.name.slice(0, 26)}（第 ${n} 次）${e.message}`);
-      if (n >= 3) { skip.add(job.id); console.log('  ⚠ 已失败 3 次，跳过'); }
-    }
+      fail++;
+      const msg = e && e.message;
+      if (/NO_TARGET/.test(msg || '')) { aborted = 'NO_TARGET'; break; }
+      console.log(`[${now()}] ✗ 异常 ${msg} | ${String(job.name || '').slice(0, 26)}`);
+      state.attempts[job.id] = (state.attempts[job.id] || 0) + 1;
+      state.failed[job.id] = 'err:' + msg;
+      if (state.attempts[job.id] >= 3) skip.add(job.id);
+      save(); processed++;
+    } finally { if (C) { try { C.close(); } catch {} } }
 
-    if (ok < LIMIT) await sleep(INTERVAL * 1000);
+    if (aborted) break;
+    const elapsed = Date.now() - t0;
+    const wait = Math.max(3, INTERVAL - Math.round(elapsed / 1000));
+    if (ok < LIMIT && processed < LIMIT * 3) await sleep(wait * 1000);
   }
 
-  console.log(`\n[${now()}] 结束：新收藏 ${ok}、已收藏过 ${already}、已关闭 ${closed}、累计 ${state.done.length}`);
+  if (aborted === 'LOGIN') console.log(`[${now()}] ⚠ 登录已失效，已中止：请在浏览器里重新登录后重跑`);
+  if (aborted === 'VERIFY') console.log(`[${now()}] ⚠ 页面出现验证码，已中止：请先在浏览器里手动完成验证后重跑`);
+  if (aborted === 'NO_TARGET') console.log(`[${now()}] ⚠ 浏览器里找不到 BOSS 直聘标签页，请先在内置浏览器打开 zhipin.com 后重跑`);
+  console.log(`\n[${now()}] 结束：新收藏 ${ok}、已收藏过 ${already}、已关闭 ${closed}、失败 ${fail}、累计 ${state.done.length}${aborted ? ' | 中止 ' + aborted : ''}`);
 })().catch(e => { console.error('FATAL ' + (e && e.message)); process.exitCode = 1; });

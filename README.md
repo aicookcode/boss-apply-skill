@@ -98,14 +98,15 @@ git clone https://github.com/aicookcode/boss-apply-skill.git ~/.workbuddy-ai/ski
 SKILL.md                     流程 / 红线 / 故障表
 scripts/cdp.js               CDP 连接层
 scripts/profile.js           画像推断（支持任意行业）
-scripts/crawl.js             采集
+scripts/crawl.js             采集（单个关键词）
+scripts/crawlrun.js          批量采集 → 筛选 → 选岗（一条命令）
 scripts/filter.js            筛选
 scripts/select.js            打分与配额
 scripts/fav.js               批量收藏
 scripts/apply.js             批量投递
 references/selectors.md      页面选择器与弹窗特征
 references/api.md            接口与限流阈值
-references/pitfalls.md       12 个实际踩过的坑
+references/pitfalls.md       21 个实际踩过的坑
 references/profile-schema.md 规则字段语义
 docs/why-cdp.svg              README 里的流程对比图
 ```
