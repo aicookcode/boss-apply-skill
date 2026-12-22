@@ -13,9 +13,11 @@
 ```json
 {
   "cities": ["上海", "杭州"],
-  "salary": { "min": 15, "max": 40, "requireMonthly": true },
+  "salary": { "min": 15, "max": 40, "requireMonthly": true, "dailyMin": null, "dailyMax": null },
   "directions": { "方向A": 50, "方向B": 50 },
   "classify": { "方向A": ["关键词1", "关键词2"], "方向B": ["关键词3"] },
+  "queries": ["方向A 关键词", "方向B 关键词"],
+  "require": { "titleKeywords": [] },
   "exclude": {
     "degree": ["硕士", "博士"],
     "stack": ["Golang"],
@@ -32,8 +34,11 @@
 | 字段 | 作用 | 空值含义 |
 |---|---|---|
 | `cities` | 目标城市，filter 按此过滤；采集仍用全国，避免逐个城市码采集 | 空表示不限城市 |
-| `salary.min` / `max` | 月薪区间，单位 K；写 15000 会被自动换算成 15 | null 表示不限 |
-| `salary.requireMonthly` | 是否排除日薪/时薪岗位 | — |
+| `salary.min` / `max` | **月薪**区间，单位 K；写 15000 会被自动换算成 15。只作用于月薪岗位 | null 表示不限 |
+| `salary.requireMonthly` | 是否排除日薪/时薪岗位；`--infer` 发现样本含日薪/时薪会自动设为 false | — |
+| `salary.dailyMin` / `dailyMax` | 日薪/时薪岗位的区间，单位 元/天；只作用于非月薪岗位 | null 表示不按金额过滤 |
+| `queries` | 批量采集（`crawlrun.js`）优先使用的搜索词，由 agent 写「方向+阶段」组合词 | 空则退回 `classify` 关键词 |
+| `require.titleKeywords` | 正向必需条件：标题/经验/标签命中任一才保留（如只要实习） | 空表示不限制 |
 | `directions` | 方向名 → 配额权重 | 空表示不限制方向，按分数取 |
 | `classify` | 方向名 → 标题关键词，按顺序匹配，先命中先归类 | 空表示不分类，全部归入「全部」 |
 | `exclude.*` | 排除列表 | 空表示不排除 |
@@ -57,9 +62,24 @@
 | 某某外包公司别再推 | `blacklist.companies = ["某某外包"]` |
 | 主要做 Agent 和全栈，各一半 | `directions = {"Agent":50,"全栈":50}`，并补 `classify` |
 
+## 不同求职阶段/类型的写法
+
+求职阶段/类型不是代码分支，只是上面这些普通参数的组合。按用户口述写，不要只认「实习」一种：
+
+| 用户说 | 写入 |
+|---|---|
+| 大三/大四找实习 | `require.titleKeywords = ["实习"]`；`salary.requireMonthly = false`（`--infer` 会自动判断，手写时注意别留 true）；`salary.min/max` 留空或只填月薪区间；`exclude.jobType` **不要**填 实习/在校/应届；`queries` 写「方向+实习」组合词，如 `AI Agent 实习`、`前端开发实习` |
+| 应届校招 | `exclude.jobType` 不要填 应届/在校；`require.titleKeywords` 留空（或按平台标题写 `["校招"]`）；`queries` 用方向词即可 |
+| 社招跳槽 | 默认即可；`salary.requireMonthly` 通常为 true，`salary.min/max` 按口述写；`queries` 用方向词 |
+| 找兼职 | `require.titleKeywords = ["兼职"]`；`salary.requireMonthly = false`；`exclude.jobType` 不要填 兼职 |
+| 转行/换方向 | `directions`/`classify` 写新方向关键词，`queries` 写新方向词；`exclude` 里把不想要的旧技术栈/岗位类型列上 |
+| 只要某些关键词（如「远程」「双休」） | 同样用 `require.titleKeywords`（命中标题/经验/标签任一即可） |
+
+`--infer` 的数据来源优先级：本地投递日志（≥5 条）→ 本地收藏日志（≥5 条）→ 站点沟通记录（`/web/geek/chat`，会逐个点开会话读标题/薪资/城市，**会把会话标为已读**，默认最多 40 条，`--chat N` 调整）→ 站点收藏夹（前 3 页）。样本含日薪/时薪时自动 `requireMonthly=false`，K 区间只按月薪样本计算。
+
 ## 写入后的动作
 
-1. `node scripts/profile.js --show` 打印当前规则
+1. `node scripts/profile.js --show` 打印当前规则（含必需关键词、采集关键词、日薪设置）
 2. 用一两句话把规则复述给用户确认
 3. 确认后再跑 filter / select
 

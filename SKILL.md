@@ -53,9 +53,11 @@ node scripts/profile.js --show     # 复核
 node scripts/profile.js --infer
 ```
 
-优先用本地投递日志（最强信号），其次收藏日志，最后抓站点收藏夹。它会写出 `salary`、`cities`，并打印高频标题词。
+按信号强弱依次取：本地投递日志 → 本地收藏日志 → 站点沟通记录（会逐个点开会话读标题/薪资/城市，可能把这些会话标为已读；默认最多 40 条，`--chat N` 可调）→ 站点收藏夹。它会写出 `salary`（含 `requireMonthly`，样本含日薪/时薪时自动关闭）、`cities`，并打印高频标题词。
 
 拿到高频词后 agent 需要补完：归纳 2-4 个方向写进 `directions` 和 `classify`，用户没提过的排除项不要擅自加。
+
+**不同求职阶段/类型**（实习、校招、社招、兼职、转行等）不是代码分支，而是 `profile.json` 里的参数组合：`require.titleKeywords`（正向必需关键词，如只要实习）、`salary.requireMonthly` / `dailyMin` / `dailyMax`、`exclude.jobType`、`queries`（采集关键词）。写法对照表见 `references/profile-schema.md`。用户说找实习时特别注意：不要把「实习/在校/应届」写进 `exclude.jobType`，也不要保留 `salary.requireMonthly: true` 或用 K 区间卡日薪岗。
 
 **情况 C：先推断，再让用户补**
 
@@ -108,7 +110,7 @@ node scripts/crawl.js --query "<关键词2>" --from 1 --to 3 --out data/q1.json
 node scripts/crawlrun.js --queries "AI Agent,智能体开发,AI全栈" --pages 3 --limit <数量>
 ```
 
-不传 `--queries` 时自动取 `profile.json` 里 `classify` 的关键词（去重、最多 16 个）；默认先清掉 `data/` 下旧的 `q*.json`，加 `--keep` 保留。关键词之间自动间隔 700ms，不并发。
+不传 `--queries` 时优先用 `profile.json` 的 `queries`，没有则取 `classify` 的关键词（去重、最多 16 个）；默认先清掉 `data/` 下旧的 `q*.json`，加 `--keep` 保留。关键词之间自动间隔 700ms，不并发。
 
 ## 步骤 3：筛选
 
@@ -162,6 +164,7 @@ node scripts/apply.js --limit <数量> --interval 60
 | 现象 | 处理 |
 |---|---|
 | `NO_TARGET` | 端口上没有该站点标签页：内置浏览器里重新打开 zhipin.com 并确认已登录后重跑（见 pitfalls 第 21 条） |
+| 实习/兼职岗位全被筛掉 | 检查 `salary.requireMonthly` 是否为 false、`salary.min/max` 是否误套日薪、`require.titleKeywords` 是否写对、`exclude.jobType` 是否误填了实习/在校（见 pitfalls 第 22 条） |
 | 收藏中止 `VERIFY` | 页面出现验证码/滑块：请用户在浏览器里手动完成验证后重跑，不要连着重试 |
 | 收藏中止 `LOGIN` | 登录已失效：请用户重新登录后重跑 |
 | 接口返回 HTML | 被重定向到登录页，停止并请用户重新登录 |

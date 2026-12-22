@@ -143,3 +143,10 @@ BOSS 用满每日 150 次沟通后，点「立即沟通」会弹「您已达到�
 **原因**：Electron 不支持 CDP `Target.createTarget` / `GET /json/new`（见第 7 条）；另外第 18 条的 `Runtime.enable` 也会让标签页被关闭。
 
 **解法**：在内置浏览器（或让 agent 用浏览器工具）重新打开 `https://www.zhipin.com/web/geek/recommend?tab=4&sub=1` 并确认已登录，直接重跑脚本即可，无需改代码。
+
+## 22. 日薪/时薪岗位被月薪规则整批误杀；画像只读收藏夹
+
+**现象 A**：找实习/兼职的用户，岗位多是「150-200元/天」。默认 `salary.requireMonthly: true` 会把它们全当「非月薪」淘汰；即使关了，`salary.min/max`（单位 K）也会把 `200` 当 200K，按「上限>40K」淘汰。
+**现象 B**：新用户本地没有日志，`profile.js --infer` 原来只读站点收藏夹；「已经投递/沟通过」这个更强的信号拿不到。
+
+**解法**：`filter.js` 里月薪才套 `salary.min/max`，日薪/时薪走可选的 `salary.dailyMin/dailyMax`（元/天），未配置则不过滤金额；新增正向条件 `require.titleKeywords`（标题/经验/标签命中任一才保留）。`profile.js --infer` 样本含日薪/时薪时自动 `requireMonthly=false`，K 区间只按月薪样本算；新增「站点沟通记录」Tier（只访问 `/web/geek/chat`，逐个点开会话读标题/薪资/城市，会把会话标为已读，`--chat N` 控制条数，默认 40）。求职阶段用 `require.titleKeywords` / `queries` / `salary.*` / `exclude.jobType` 等普通参数表达，代码里不写死「实习」。

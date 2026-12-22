@@ -72,10 +72,11 @@ function score(j) {
   s += W.directionMatch || 40;
 
   const m = (j.lo + j.hi) / 2;
-  if (mid && m > 0) {
+  if (mid && m > 0 && j.monthly !== false) {
     const dist = Math.abs(m - mid) / mid;
     s += (W.salaryFit || 25) * Math.max(0, 1 - dist);
   } else {
+    // 未设薪资区间或日薪/时薪岗位：不参与 K 区间拟合，给一半分
     s += (W.salaryFit || 25) * 0.5;
   }
 

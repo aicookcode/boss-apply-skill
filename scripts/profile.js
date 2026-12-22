@@ -4,7 +4,7 @@
 //   node profile.js --show           以可读形式打印当前规则
 //   node profile.js --reset          清空为平台默认（仅保留配额），规则全部留空
 //
-// 推断优先级：本地投递日志 > 本地收藏日志 > 站点收藏夹
+// 推断优先级：本地投递日志 > 本地收藏日志 > 站点沟通记录 > 站点收藏夹
 const fs = require('fs');
 const path = require('path');
 const { connect, sleep } = require('./cdp');
@@ -21,9 +21,11 @@ const arg = (k, d) => { const i = argv.indexOf('--' + k); return i === -1 ? d : 
 const DEFAULTS = {
   _note: '由 agent 维护，不要手工编辑。规则来源：用户口述 或 profile.js --infer 推断。',
   cities: [],
-  salary: { min: null, max: null, requireMonthly: true },
+  salary: { min: null, max: null, requireMonthly: true, dailyMin: null, dailyMax: null },
   directions: {},
   classify: {},
+  queries: [],
+  require: { titleKeywords: [] },
   exclude: { degree: [], stack: [], titleKeywords: [], jobType: [], roles: [] },
   blacklist: { companies: [] },
   quota: { daily: 150, perCompany: 2, intervalSec: 60 },
@@ -53,9 +55,13 @@ if (has('show')) {
   const p = JSON.parse(fs.readFileSync(PROFILE, 'utf8'));
   const line = (k, v) => console.log('  ' + k + ': ' + (Array.isArray(v) && v.length ? v.join('、') : '（未设置）'));
   const s = p.salary || {};
-  console.log('薪资: ' + (s.min || s.max ? (s.min || '?') + 'K - ' + (s.max || '?') + 'K' : '（未设置）'));
+  console.log('薪资: ' + (s.min || s.max ? (s.min || '?') + 'K - ' + (s.max || '?') + 'K' : '（未设置）')
+    + (s.dailyMin || s.dailyMax ? ' | 日薪 ' + (s.dailyMin || '?') + '-' + (s.dailyMax || '?') + ' 元/天' : '')
+    + (s.requireMonthly === false ? '（不要求月薪，日薪/时薪也保留）' : ''));
   line('城市', p.cities);
   console.log('方向配额: ' + (Object.keys(p.directions || {}).length ? JSON.stringify(p.directions) : '（未设置，不限制方向）'));
+  line('必需关键词', p.require && p.require.titleKeywords);
+  line('采集关键词', p.queries);
   const ex = p.exclude || {};
   ['degree', 'stack', 'titleKeywords', 'jobType', 'roles'].forEach(k => line('排除·' + k, ex[k]));
   line('黑名单', (p.blacklist || {}).companies);
@@ -204,9 +210,81 @@ function cityFromText(t) {
     }
   }
 
-  // Tier 3：站点收藏夹
+  // Tier 3：站点沟通记录（只访问 /web/geek/chat；逐个点开会话读头部岗位信息，会把这些会话标为已读）
   if (!samples.length) {
-    console.log('本地没有日志，改从站点收藏夹推断…');
+    const CHAT_MAX = Math.min(60, Math.max(1, Number(arg('chat', 40))));
+    console.log('本地没有日志，改从站点沟通记录推断（最多 ' + CHAT_MAX + ' 条，会点开会话读取岗位信息）…');
+    try {
+      const C = await connect('zhipin.com');
+      await C.nav('https://www.zhipin.com/web/geek/chat', 4000);
+      for (let i = 0; i < 10; i++) {
+        const n = await C.evalx("document.querySelectorAll('.user-list li').length").catch(() => 0);
+        if (n > 0) break;
+        await sleep(1000);
+      }
+      // 滚动列表加载更多会话，直到数量不再增长或达到上限
+      for (let s = 0; s < 8; s++) {
+        const before = await C.evalx("document.querySelectorAll('.user-list li').length").catch(() => 0);
+        if (before >= CHAT_MAX) break;
+        await C.evalx(`(() => {
+          const ul = document.querySelector('.user-list');
+          if (!ul) return 0;
+          let el = ul.parentElement, sc = null;
+          while (el && el !== document.body) { if (el.scrollHeight > el.clientHeight + 10) { sc = el; break; } el = el.parentElement; }
+          (sc || ul).scrollTop = (sc || ul).scrollHeight;
+          return 1;
+        })()`).catch(() => 0);
+        await sleep(1300);
+        const after = await C.evalx("document.querySelectorAll('.user-list li').length").catch(() => 0);
+        if (after <= before) break;
+      }
+      const total = (await C.evalx("document.querySelectorAll('.user-list li').length").catch(() => 0)) || 0;
+      const lim = Math.min(total, CHAT_MAX);
+      const seen = new Map();
+      for (let i = 0; i < lim; i++) {
+        const expr = `(async () => {
+          const lis = [...document.querySelectorAll('.user-list li')];
+          const item = lis[${i}];
+          if (!item) return JSON.stringify(null);
+          const t = item.querySelector('.friend-content') || item;
+          for (const ev of ['mousedown', 'mouseup', 'click']) t.dispatchEvent(new MouseEvent(ev, { bubbles: true, cancelable: true, view: window }));
+          await new Promise(x => setTimeout(x, 1500));
+          const con = document.querySelector('.chat-conversation');
+          const lines = (con ? con.innerText : '').split('\\n').map(s => s.trim()).filter(Boolean);
+          const sIdx = lines.findIndex(s => /^\\d+(-\\d+)?\\s*K/i.test(s) || /元\\/(天|时)|元\\/天/.test(s));
+          const cIdx = lines.findIndex(s => ` + CITY_RE.toString() + `.test(s));
+          return JSON.stringify({
+            title: sIdx > 0 ? lines[sIdx - 1] : '',
+            salary: sIdx >= 0 ? lines[sIdx] : '',
+            city: cIdx >= 0 ? lines[cIdx].split('·')[0] : '',
+            company: lines.length > 1 ? lines[1] : ''
+          });
+        })()`;
+        const d = await C.evalJSON(expr);
+        if (!d || !d.title || d.title === '更多') continue;
+        const k = d.title + '|' + d.company;
+        if (!seen.has(k)) seen.set(k, d);
+      }
+      C.close();
+      if (seen.size >= 5) {
+        source = '站点沟通记录（' + seen.size + ' 条）';
+        [...seen.values()].forEach(d => {
+          samples.push({
+            text: [d.title, d.salary, d.city, d.company].join(' '),
+            title: d.title, salary: d.salary, city: d.city
+          });
+        });
+      } else {
+        console.log('沟通记录只解析到 ' + seen.size + ' 条（少于 5 条），改用站点收藏夹…');
+      }
+    } catch (e) {
+      console.log('读取沟通记录失败（' + (e && e.message) + '），改用站点收藏夹…');
+    }
+  }
+
+  // Tier 4：站点收藏夹
+  if (!samples.length) {
+    console.log('改从站点收藏夹推断…');
     const C = await connect('zhipin.com');
     const seen = new Map();
     for (let p = 1; p <= PAGES; p++) {
@@ -246,9 +324,12 @@ function cityFromText(t) {
 
   console.log('样本来源：' + source + '，共 ' + samples.length + ' 条\n');
 
+  // 月薪样本用来算 K 区间；日薪/时薪样本不计入 K 区间，但会让 requireMonthly 自动关闭（不写死场景，由数据决定）
   const bands = samples.map(s => salaryOf(s.salary || s.text)).filter(Boolean);
-  const min = pct(bands.map(b => b[0]), 0.15);
-  const max = pct(bands.map(b => b[1]), 0.85);
+  const nonMonthly = samples.filter(s => /元\/(天|时)|元\/天/.test(String(s.salary || s.text))).length;
+  const min = bands.length ? pct(bands.map(b => b[0]), 0.15) : null;
+  const max = bands.length ? pct(bands.map(b => b[1]), 0.85) : null;
+  const requireMonthly = nonMonthly === 0;
 
   const cityCount = {};
   samples.forEach(s => { if (s.city) cityCount[s.city] = (cityCount[s.city] || 0) + 1; });
@@ -261,12 +342,14 @@ function cityFromText(t) {
   const profile = JSON.parse(JSON.stringify(DEFAULTS));
   profile.salary.min = min;
   profile.salary.max = max;
+  profile.salary.requireMonthly = requireMonthly;
   profile.cities = cities;
   profile._inferred = { source, samples: samples.length, at: new Date().toISOString() };
 
   fs.writeFileSync(PROFILE, JSON.stringify(profile, null, 2), 'utf8');
 
-  console.log('薪资区间建议：' + (min || '?') + 'K - ' + (max || '?') + 'K（15%/85% 分位）');
+  console.log('薪资区间建议：' + (min || '?') + 'K - ' + (max || '?') + 'K（15%/85% 分位，仅按月薪样本计算）');
+  if (!requireMonthly) console.log('样本中有 ' + nonMonthly + ' 条日薪/时薪岗位：已把 salary.requireMonthly 设为 false（日薪/时薪不按 K 区间过滤）');
   console.log('城市建议：' + (cities.length ? cities.join('、') : '（样本分散，未收敛）'));
   console.log('\n高频标题词（用来归纳方向）:');
   topWords.forEach(({ term, count }) => console.log('  ' + term + ' × ' + count));

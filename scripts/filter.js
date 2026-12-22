@@ -58,10 +58,19 @@ for (const j of all) {
   if (P.salary && P.salary.requireMonthly && !s.monthly) { bump('非月薪'); continue; }
   // 兼容两种写法：15 表示 15K，15000 表示 15000 元
   const norm = v => (Number.isFinite(v) && v > 1000 ? v / 1000 : v);
-  const min = P.salary && Number.isFinite(P.salary.min) ? norm(P.salary.min) : null;
-  const max = P.salary && Number.isFinite(P.salary.max) ? norm(P.salary.max) : null;
-  if (min !== null && s.lo > 0 && s.lo < min) { bump('下限<' + min + 'K'); continue; }
-  if (max !== null && s.hi > 0 && s.hi > max) { bump('上限>' + max + 'K'); continue; }
+  if (s.monthly) {
+    // 月薪：按 salary.min / max（K）过滤
+    const min = P.salary && Number.isFinite(P.salary.min) ? norm(P.salary.min) : null;
+    const max = P.salary && Number.isFinite(P.salary.max) ? norm(P.salary.max) : null;
+    if (min !== null && s.lo > 0 && s.lo < min) { bump('下限<' + min + 'K'); continue; }
+    if (max !== null && s.hi > 0 && s.hi > max) { bump('上限>' + max + 'K'); continue; }
+  } else {
+    // 日薪/时薪：不套用 K 区间，只按可选的 salary.dailyMin / dailyMax（元/天）过滤，未配置则不过滤金额
+    const dmin = P.salary && Number.isFinite(P.salary.dailyMin) ? P.salary.dailyMin : null;
+    const dmax = P.salary && Number.isFinite(P.salary.dailyMax) ? P.salary.dailyMax : null;
+    if (dmin !== null && s.lo > 0 && s.lo < dmin) { bump('日薪<' + dmin + '元/天'); continue; }
+    if (dmax !== null && s.hi > 0 && s.hi > dmax) { bump('日薪>' + dmax + '元/天'); continue; }
+  }
 
   if ((EX.jobType || []).some(k => (j.name + j.exp).includes(k))) { bump('兼职/实习/应届'); continue; }
   if ((P.cities || []).length && !P.cities.some(c => (j.city || '').includes(c))) { bump('城市不符'); continue; }
@@ -70,6 +79,10 @@ for (const j of all) {
   if ((EX.titleKeywords || []).some(k => (j.name || '').includes(k))) { bump('标题关键词排除'); continue; }
   if ((EX.roles || []).some(k => (j.name || '').includes(k))) { bump('非研发岗'); continue; }
   if ((P.blacklist && P.blacklist.companies || []).some(k => ((j.brand || '') + (j.name || '')).includes(k))) { bump('黑名单'); continue; }
+
+  // 正向必需条件：require.titleKeywords 非空时，标题/经验/标签必须命中至少一个（用来表达「只要实习」这类需求）
+  const reqKws = (P.require && P.require.titleKeywords) || [];
+  if (reqKws.length && !reqKws.some(k => ((j.name || '') + ' ' + (j.exp || '') + ' ' + (j.labels || '')).includes(k))) { bump('未命中必需关键词'); continue; }
 
   pass.push(j);
 }

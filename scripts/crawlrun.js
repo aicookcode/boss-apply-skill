@@ -3,7 +3,7 @@
 //                               [--city 100010000] [--limit 150] [--keep]
 //
 // 说明：
-//   - 不传 --queries 时，自动取 data/profile.json 里 classify 的关键词（去重、最多 16 个）
+//   - 不传 --queries 时，优先用 data/profile.json 的 queries 数组；没有则取 classify 的关键词（去重、最多 16 个）
 //   - 每个关键词单独调用 crawl.js（单次页面加载最多 5 页，默认 3 页）
 //   - 默认先清掉 data/ 下旧的 q*.json，避免和上一轮采集混在一起；加 --keep 保留
 //   - 关键词之间间隔 700ms，不并发
@@ -35,6 +35,10 @@ function loadQueries() {
   }
   let P;
   try { P = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { console.error('profile.json 解析失败: ' + e.message); process.exit(2); }
+  // 优先用 profile.queries（agent 写好的「方向+阶段」组合词），没有再退回 classify 关键词
+  if (Array.isArray(P.queries) && P.queries.length) {
+    return P.queries.map(s => String(s || '').trim()).filter(Boolean).slice(0, 24);
+  }
   const out = [];
   for (const [dir, kws] of Object.entries(P.classify || {})) {
     if (dir === '_note' || !Array.isArray(kws)) continue;
